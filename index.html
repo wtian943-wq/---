@@ -1,0 +1,224 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>雪雪记事表 Pro Max - 完美背景版</title>
+    <script src="https://cdn.jsdelivr.net/npm/fullcalendar@6.1.8/index.global.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.6.0/dist/confetti.browser.min.js"></script>
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/cropperjs/1.5.13/cropper.min.css" rel="stylesheet">
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/cropperjs/1.5.13/cropper.min.js"></script>
+
+    <style>
+        :root {
+            --glass-bg: rgba(255, 255, 255, 0.88);
+            --primary-pink: #ffafbd;
+            --primary-blue: #a3ccf4;
+        }
+
+        body {
+            margin: 0; min-height: 100vh; font-family: 'PingFang SC', sans-serif;
+            display: flex; flex-direction: column; align-items: center; padding: 20px;
+            background: #eee;
+        }
+
+        /* 背景图层 */
+        #customBg {
+            position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+            z-index: -1; object-fit: cover;
+        }
+
+        .container { width: 100%; max-width: 500px; z-index: 1; }
+
+        .card {
+            background: var(--glass-bg); backdrop-filter: blur(15px);
+            border-radius: 25px; padding: 20px; margin-bottom: 20px;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.1); border: 1px solid rgba(255,255,255,0.3);
+        }
+
+        /* 裁剪模态框样式 */
+        #cropperModal {
+            display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(0,0,0,0.9); z-index: 1000; flex-direction: column; align-items: center; justify-content: center;
+        }
+        .cropper-container-box { width: 90%; max-height: 70%; background: #000; margin-bottom: 20px; }
+        .crop-btns { display: flex; gap: 20px; }
+
+        /* 原有样式保持 */
+        #calendar { height: 450px; }
+        .input-group { display: flex; flex-direction: column; gap: 10px; margin-top: 15px; }
+        input, textarea, button { padding: 12px; border-radius: 12px; border: none; outline: none; }
+        button { cursor: pointer; font-weight: bold; }
+        .btn-blue { background: #7a9cb9; color: white; }
+        .btn-pink { background: var(--primary-pink); color: white; }
+        .settings-btn {
+            position: fixed; bottom: 20px; right: 20px; background: white; width: 50px; height: 50px;
+            border-radius: 25px; display: flex; align-items: center; justify-content: center; box-shadow: 0 4px 10px rgba(0,0,0,0.2);
+        }
+        .todo-item { background: rgba(255,255,255,0.6); padding: 15px; border-radius: 15px; margin-bottom: 10px; border-left: 5px solid #7a9cb9; }
+    </style>
+</head>
+<body>
+
+    <img id="customBg" src="">
+
+    <div id="cropperModal">
+        <div class="cropper-container-box">
+            <img id="imageToCrop" style="max-width: 100%;">
+        </div>
+        <div class="crop-btns">
+            <button class="btn-blue" onclick="closeCropper()">取消</button>
+            <button class="btn-pink" onclick="confirmCrop()">确定裁剪并应用</button>
+        </div>
+    </div>
+
+    <div class="container">
+        <div class="card">
+            <h2 style="text-align:center; color: #555; margin-top:0;">📅 我们的日程</h2>
+            <div id="calendar"></div>
+        </div>
+
+        <div class="card">
+            <h3 style="margin-top:0; color: #7a9cb9;">🆕 新增备忘</h3>
+            <div class="input-group">
+                <input type="text" id="todoTitle" placeholder="要办的事...">
+                <input type="date" id="todoDate">
+                <textarea id="todoDesc" placeholder="备注内容..." rows="2"></textarea>
+                <button class="btn-blue" onclick="addTodo()">记在日历上</button>
+            </div>
+        </div>
+
+        <div id="todoList" style="width:100%"></div>
+    </div>
+
+    <label class="settings-btn" for="bgUpload">🖼️<input type="file" id="bgUpload" accept="image/*" style="display:none" onchange="startCropping(this)"></label>
+
+    <script>
+        let calendar;
+        let cropper;
+        let appData = JSON.parse(localStorage.getItem('ultraAppData') || '{"events":[]}');
+
+        window.onload = function() {
+            initCalendar();
+            renderTodoList();
+            loadSavedBg();
+            checkAndCelebrate();
+        };
+
+        // --- 1. 背景裁剪逻辑 ---
+        function startCropping(input) {
+            if (input.files && input.files[0]) {
+                const reader = new FileReader();
+                reader.onload = function(e) {
+                    const modal = document.getElementById('cropperModal');
+                    const img = document.getElementById('imageToCrop');
+                    img.src = e.target.result;
+                    modal.style.display = 'flex';
+
+                    // 初始化裁剪器
+                    if (cropper) cropper.destroy();
+                    cropper = new Cropper(img, {
+                        aspectRatio: window.innerWidth / window.innerHeight, // 根据屏幕比例裁剪
+                        viewMode: 1,
+                        background: false
+                    });
+                };
+                reader.readAsDataURL(input.files[0]);
+            }
+        }
+
+        function confirmCrop() {
+            // 获取裁剪后的 canvas
+            const canvas = cropper.getCroppedCanvas({
+                width: 1080, // 限制分辨率提高性能
+                height: 1920
+            });
+            
+            const croppedImg = canvas.toDataURL('image/jpeg', 0.8);
+            document.getElementById('customBg').src = croppedImg;
+            localStorage.setItem('userBg', croppedImg);
+            closeCropper();
+        }
+
+        function closeCropper() {
+            document.getElementById('cropperModal').style.display = 'none';
+            document.getElementById('bgUpload').value = ''; // 清空选择
+        }
+
+        // --- 2. 核心功能逻辑（保持不变） ---
+        function checkAndCelebrate() {
+            const today = new Date().toISOString().split('T')[0];
+            const isEnd = appData.events.some(e => e.type === 'period' && e.end === today);
+            if (isEnd) setTimeout(fireFlowers, 1000);
+        }
+
+        function fireFlowers() {
+            confetti({ particleCount: 150, spread: 70, origin: { y: 0.6 }, colors: ['#ffafbd', '#ffc3a0', '#ff6b81'] });
+        }
+
+        function initCalendar() {
+            const calendarEl = document.getElementById('calendar');
+            calendar = new FullCalendar.Calendar(calendarEl, {
+                initialView: 'dayGridMonth',
+                locale: 'zh-cn',
+                events: appData.events,
+                dateClick: function(info) {
+                    if(confirm(`记录 ${info.dateStr} 为经期开始日？`)) addPeriod(info.dateStr);
+                }
+            });
+            calendar.render();
+        }
+
+        function addPeriod(date) {
+            const newPeriod = {
+                id: 'p' + Date.now(), title: '🌸 经期', start: date,
+                end: calculateEndDate(date, 7), backgroundColor: '#ffafbd',
+                textColor: '#8d5d6e', allDay: true, type: 'period'
+            };
+            appData.events.push(newPeriod);
+            calendar.addEvent(newPeriod);
+            saveData();
+            checkAndCelebrate();
+        }
+
+        function calculateEndDate(startDate, days) {
+            let d = new Date(startDate);
+            d.setDate(d.getDate() + days);
+            return d.toISOString().split('T')[0];
+        }
+
+        function addTodo() {
+            const title = document.getElementById('todoTitle').value;
+            const date = document.getElementById('todoDate').value;
+            const desc = document.getElementById('todoDesc').value;
+            if(!title || !date) return alert("请填写标题和日期！");
+
+            const newTodo = {
+                id: 't' + Date.now(), title: '📌 ' + title, start: date,
+                description: desc, backgroundColor: '#a3ccf4',
+                textColor: '#4a6a8a', allDay: true, type: 'todo'
+            };
+            appData.events.push(newTodo);
+            calendar.addEvent(newTodo);
+            saveData();
+            renderTodoList();
+        }
+
+        function renderTodoList() {
+            const listDiv = document.getElementById('todoList');
+            const todos = appData.events.filter(e => e.type === 'todo').sort((a,b) => new Date(b.start) - new Date(a.start));
+            listDiv.innerHTML = todos.map(t => `<div class="todo-item card">
+                <div class="todo-date">${t.start}</div>
+                <h4 style="margin:0;">${t.title}</h4>
+                <p style="margin:8px 0 0 0; font-size:14px; color:#666;">${t.description || ''}</p>
+            </div>`).join('');
+        }
+
+        function saveData() { localStorage.setItem('ultraAppData', JSON.stringify(appData)); }
+        function loadSavedBg() {
+            const savedBg = localStorage.getItem('userBg');
+            if (savedBg) document.getElementById('customBg').src = savedBg;
+        }
+    </script>
+</body>
+</html>
